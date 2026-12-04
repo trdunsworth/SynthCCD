@@ -640,7 +640,7 @@ class OpenStreetMapAddressProvider:
             last_status = response.status_code
             if response.status_code == 200:
                 return overpy.Overpass().parse_xml(response.content)
-            if response.status_code in (429, 503, 504):
+            if response.status_code in _RETRYABLE_HTTP_STATUS:
                 time.sleep((attempt + 1) * 2)
                 continue
             break

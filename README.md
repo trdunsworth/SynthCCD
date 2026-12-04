@@ -66,8 +66,25 @@ uv run ty check src
 uv run scripts/audit_deps.py   # dependency security audit (pip-audit)
 ```
 
-On networks behind a TLS-inspecting proxy, prefix the audit with
-`$env:SYNTHCCD_SYSTEM_TRUST = "1"` so it verifies against the OS trust store.
+### TLS-inspecting proxy helper
+
+If you are behind a corporate TLS-inspecting proxy, OSM (Nominatim/Overpass)
+lookups can fail with certificate errors (e.g. `invalid peer certificate:
+UnknownIssuer`) or Overpass API 502 errors. Set this variable before running
+so OSM lookups verify against the OS trust store instead of Python's bundled CA list:
+
+```powershell
+$env:SYNTHCCD_SYSTEM_TRUST = "1"
+```
+
+```bash
+# Linux/macOS
+export SYNTHCCD_SYSTEM_TRUST=1
+```
+
+On networks behind a TLS-inspecting proxy, also prefix `uv sync` / the audit with
+`UV_SYSTEM_CERTS=true`, and prefix the audit with `$env:SYNTHCCD_SYSTEM_TRUST = "1"`
+so it verifies against the OS trust store.
 
 ## Documentation
 
