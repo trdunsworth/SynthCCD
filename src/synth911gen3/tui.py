@@ -25,6 +25,7 @@ from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.theme import Theme
 from textual.widgets import (
     Button,
+    Checkbox,
     Footer,
     Header,
     Input,
@@ -171,6 +172,11 @@ _HELP_TEXT = (
     "                     by discipline (default: 4; 3 or fewer stay combined).\n"
     "                     Shifts of 4-7 split LAW vs FIRE/EMS; 8+ split\n"
     "                     LAW / FIRE / EMS.\n"
+    "  Queue model enabled  When checked, staffing (calltakers per shift) drives\n"
+    "                     Erlang-C/Erlang-A queue modelling: answer-time\n"
+    "                     percentages and abandoned-call counts respond to the\n"
+    "                     calltaker pool. Received call counts are unaffected.\n"
+    "                     Default: on.\n"
     "  Shift preset       Shift structure: 2x12h-4shift-14day (default),\n"
     "                     2x12h-2shift, 3x8h-3shift, or 4x10h-4shift.\n"
     "  Max memory         Per-chunk memory budget in bytes for CSV/Parquet\n"
@@ -521,6 +527,15 @@ class Synth911Tui(App[None]):
                                         id="console_split_threshold",
                                     ),
                                 )
+                                yield _field(
+                                    "Queue model enabled",
+                                    "queue_model_enabled",
+                                    Checkbox(
+                                        "Enable Erlang-C/Erlang-A queue modelling (staffing affects answer time and abandonment)",
+                                        id="queue_model_enabled",
+                                        value=defaults.queue_model_enabled,
+                                    ),
+                                )
                             yield _section_title("Configuration Files")
                             with Grid(classes="fields"):
                                 yield _field(
@@ -628,6 +643,7 @@ class Synth911Tui(App[None]):
                 DISPATCHER_DISCIPLINES["min_dispatchers_for_split"],
             )
         )
+        self.query_one("#queue_model_enabled", Checkbox).value = request.queue_model_enabled
         self.query_one("#max_memory_bytes", Input).value = (
             str(request.max_memory_bytes) if request.max_memory_bytes is not None else ""
         )
@@ -737,6 +753,9 @@ class Synth911Tui(App[None]):
                 min_value=1,
             ),
         )
+        queue_model_enabled = bool(
+            self.query_one("#queue_model_enabled", Checkbox).value
+        )
 
         dispatcher_mode = str(self.query_one("#dispatcher_mode", Select).value)
         config_raw = self.query_one("#config", Input).value.strip()
@@ -807,6 +826,7 @@ class Synth911Tui(App[None]):
             seed=seed,
             calltaker_pool_size=calltaker_pool_size,
             dispatcher_pool_size=dispatcher_pool_size,
+            queue_model_enabled=queue_model_enabled,
             shift_preset=shift_preset,
             realism_config_path=realism_config_path,
             realism_config=realism_config,

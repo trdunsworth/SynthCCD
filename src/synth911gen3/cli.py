@@ -290,6 +290,11 @@ def generate(
             "columns to hourly call counts showing incident workflow per hour."
         ),
     ),
+    queue_model_enabled: bool = typer.Option(
+        True,
+        "--queue-model-enabled/--no-queue-model-enabled",
+        help="Enable Erlang-C/Erlang-A queue modelling so staffing (calltakers per shift) drives answer-time percentages and abandoned-call counts (default: enabled).",
+    ),
     incidents_input: Path | None = typer.Option(
         None,
         "--incidents-input",
@@ -446,6 +451,7 @@ def generate(
         cli_params["include_10_digit_emergency"] = True
     if include_event_counts:
         cli_params["include_event_counts"] = True
+    cli_params["queue_model_enabled"] = queue_model_enabled
     if incidents_input is not None:
         cli_params["incidents_input"] = str(incidents_input)
     if psap_agency is not None:

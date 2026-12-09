@@ -67,6 +67,11 @@ class GenerationRequest:
     calltaker_pool_size: int = 12
     dispatcher_pool_size: int = 10
     shift_preset: str | None = None
+    # Queue modelling (Erlang-C / Erlang-A). When enabled, staffing (calltakers
+    # per shift) drives answer-time percentages and abandoned-call counts in the
+    # hourly phone-metrics generator. Defaults to on; the realism config's
+    # phone_metrics.queue_model_enabled is overridden by this value.
+    queue_model_enabled: bool = True
     realism_config: RealismConfig | None = None
     realism_config_path: Path | None = None
     max_memory_bytes: int | None = None
@@ -175,12 +180,21 @@ class GenerationRequest:
         return self.end_date or date(today.year, 12, 31)
 
     def get_realism_config(self) -> RealismConfig:
-        """Resolve the realism config: explicit object, YAML path, or defaults."""
+        """Resolve the realism config: explicit object, YAML path, or defaults.
+
+        The request's ``queue_model_enabled`` is applied over the resolved
+        config's ``phone_metrics`` so the caller-supplied staffing preference
+        always takes effect regardless of which realism config (or none) is in
+        use.
+        """
         if self.realism_config is not None:
-            return self.realism_config
-        if self.realism_config_path is not None:
-            return RealismConfig.from_yaml(self.realism_config_path)
-        return RealismConfig()
+            config = self.realism_config
+        elif self.realism_config_path is not None:
+            config = RealismConfig.from_yaml(self.realism_config_path)
+        else:
+            config = RealismConfig()
+        config.phone_metrics["queue_model_enabled"] = self.queue_model_enabled
+        return config
 
     def resolved_emergency_numbers(self) -> list[EmergencyNumber]:
         """Resolve the emergency-number registry for the request's country."""
