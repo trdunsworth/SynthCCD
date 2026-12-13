@@ -307,6 +307,28 @@ class TestGenerationRequest:
         with pytest.raises(Exception):
             GenerationRequest(start_date=date(2024, 12, 31), end_date=date(2024, 1, 1))
 
+    def test_week_based_selection_valid(self):
+        request = GenerationRequest(year=2026, week=13)
+        assert request.year == 2026
+        assert request.week == 13
+
+    def test_week_without_year_rejected(self):
+        with pytest.raises(Exception):
+            GenerationRequest(week=13)
+
+    def test_year_without_week_rejected(self):
+        with pytest.raises(Exception):
+            GenerationRequest(year=2026)
+
+    def test_week_out_of_range_rejected(self):
+        with pytest.raises(Exception):
+            GenerationRequest(year=2026, week=54)
+
+    def test_absent_iso_week_rejected(self):
+        # 2021 has 52 ISO weeks; week 53 does not exist.
+        with pytest.raises(Exception):
+            GenerationRequest(year=2021, week=53)
+
     def test_database_postgresql_requires_host(self):
         with pytest.raises(Exception):
             GenerationRequest(

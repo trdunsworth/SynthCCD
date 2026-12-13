@@ -49,6 +49,28 @@ recommendation docs in `docs/`, and direct code review.
       enum (`integer`/`guid`) wired through `GenerationRequest`, the `--id-format` CLI flag,
       the TUI ID-format select, and params files; GUIDs are seeded UUID v4 values via Faker
       so output stays reproducible.
+- [x] **P2 — Allow specifying a year + ISO week instead of an explicit date range.**
+      Added `year`/`week` fields to `GenerationRequest` (CLI `--year`/`--week`, params-file
+      keys, TUI fields, pydantic schema, REST API); `resolved_start_date()`/`resolved_end_date()`
+      compute Monday–Sunday of the ISO week via `date.fromisocalendar`, with explicit
+      `--start-date`/`--end-date` taking precedence. Validation rejects week without year,
+      year alone (without week or explicit dates), weeks outside 1–53, and nonexistent
+      ISO weeks (e.g. week 53 in a 52-week year). Covered by `tests/test_config.py`,
+      `tests/test_cli.py`, and `tests/test_schema.py`.
+- [x] **P1 — Fix queue model being on by default despite opt-in design.** The Erlang-C/
+      Erlang-A queue model was documented as opt-in (`constants.py` default `False`,
+      REALISMGUIDE "Queue modelling"), but `GenerationRequest.queue_model_enabled`
+      defaulted to `True` and unconditionally overrode the realism config, forcing the
+      queue on at every entry point: at realistic staffing (2–3 calltakers/shift) the
+      offered load (~66 Erlangs at test volumes) dwarfed the agent count, driving all
+      answer-time percentages to 0.0 and inflating abandonment ~13pp above tuned rates
+      (8 failing tests). Made the request field tri-state (`bool | None = None`):
+      `None` defers to the realism config, explicit `True`/`False` overrides. CLI flag
+      now defaults to `None` and is only forwarded when passed (also fixes
+      `--save-params` always writing `queue_model_enabled` and params files being
+      unable to set it). Fixed two help tests that asserted flag names Rich truncates
+      at 80-col width (now render at `COLUMNS=200`). All 12 previously failing tests
+      pass; covered by new precedence tests in `tests/test_config.py`.
 - [x] **P1 — Add `incident_start_time` field** distinct from `call_start_time`. Added a
       `pre_cad_offset_seconds` draw (0–3 s, the CAD record opens a moment after the call is
       received) and the resulting `incident_start_time` column; covered by tests and

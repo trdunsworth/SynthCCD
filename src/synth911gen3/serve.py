@@ -184,6 +184,12 @@ class GenerationRequestModel(BaseModel):
     output_stem: str | None = Field(default=None, description="Filename stem for exports")
     start_date: str | None = Field(default=None, description="Start date YYYY-MM-DD")
     end_date: str | None = Field(default=None, description="End date YYYY-MM-DD")
+    year: int | None = Field(
+        default=None, description="ISO year for week-based date selection (requires week)"
+    )
+    week: int | None = Field(
+        default=None, ge=1, le=53, description="ISO week number 1-53 (requires year)"
+    )
     seed: int | None = Field(default=None, description="Random seed")
     calltaker_pool_size: int | None = Field(default=None, ge=1, description="Calltaker pool size")
     dispatcher_pool_size: int | None = Field(default=None, ge=1, description="Dispatcher pool size")
@@ -287,6 +293,10 @@ def _build_request(model: GenerationRequestModel) -> GenerationRequest:
         cli_params["start_date"] = model.start_date
     if model.end_date is not None:
         cli_params["end_date"] = model.end_date
+    if model.year is not None:
+        cli_params["year"] = model.year
+    if model.week is not None:
+        cli_params["week"] = model.week
     if model.seed is not None:
         cli_params["seed"] = model.seed
     if model.calltaker_pool_size is not None:

@@ -58,6 +58,9 @@ class Manifest:
     datasets_generated: list[str]
     row_counts: dict[str, int]
     column_counts: dict[str, int]
+    # ISO-week alternative to start_date/end_date (None for date-range runs).
+    year: int | None = None
+    week: int | None = None
 
     def to_json(self) -> str:
         """Serialize to sorted, indented JSON."""
@@ -115,6 +118,8 @@ class Manifest:
             area_query=request.area_query,
             start_date=request.start_date.isoformat() if request.start_date else None,
             end_date=request.end_date.isoformat() if request.end_date else None,
+            year=request.year,
+            week=request.week,
             id_format=request.id_format.value,
             calltaker_pool_size=request.calltaker_pool_size,
             dispatcher_pool_size=request.dispatcher_pool_size,

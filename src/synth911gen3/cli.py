@@ -192,6 +192,26 @@ def generate(
         "--end-date",
         help="Inclusive end date for generated data (YYYY-MM-DD).",
     ),
+    year: int | None = typer.Option(
+        None,
+        "--year",
+        show_default=False,
+        help=(
+            "ISO year for week-based date selection (alternative to --start-date/--end-date). "
+            "Must be combined with --week. Explicit --start-date/--end-date override the week range."
+        ),
+    ),
+    week: int | None = typer.Option(
+        None,
+        "--week",
+        min=1,
+        max=53,
+        show_default=False,
+        help=(
+            "ISO week number (1-53) for week-based date selection. Generates Monday-Sunday "
+            "of that week. Must be combined with --year. Explicit --start-date/--end-date override."
+        ),
+    ),
     seed: int | None = typer.Option(
         None,
         "--seed",
@@ -290,10 +310,10 @@ def generate(
             "columns to hourly call counts showing incident workflow per hour."
         ),
     ),
-    queue_model_enabled: bool = typer.Option(
-        True,
+    queue_model_enabled: bool | None = typer.Option(
+        None,
         "--queue-model-enabled/--no-queue-model-enabled",
-        help="Enable Erlang-C/Erlang-A queue modelling so staffing (calltakers per shift) drives answer-time percentages and abandoned-call counts (default: enabled).",
+        help="Enable Erlang-C/Erlang-A queue modelling so staffing (calltakers per shift) drives answer-time percentages and abandoned-call counts. Off by default; omit to use the realism config value.",
     ),
     incidents_input: Path | None = typer.Option(
         None,
@@ -427,6 +447,10 @@ def generate(
         cli_params["start_date"] = _parse_date(start_date)
     if end_date is not None:
         cli_params["end_date"] = _parse_date(end_date)
+    if year is not None:
+        cli_params["year"] = year
+    if week is not None:
+        cli_params["week"] = week
     if seed is not None:
         cli_params["seed"] = seed
     if calltaker_pool_size is not None:
@@ -451,7 +475,8 @@ def generate(
         cli_params["include_10_digit_emergency"] = True
     if include_event_counts:
         cli_params["include_event_counts"] = True
-    cli_params["queue_model_enabled"] = queue_model_enabled
+    if queue_model_enabled is not None:
+        cli_params["queue_model_enabled"] = queue_model_enabled
     if incidents_input is not None:
         cli_params["incidents_input"] = str(incidents_input)
     if psap_agency is not None:

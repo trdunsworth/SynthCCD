@@ -290,6 +290,16 @@ class GenerationRequest(BaseModel):
     )
     start_date: date | None = Field(default=None, description="Start date (inclusive)")
     end_date: date | None = Field(default=None, description="End date (inclusive)")
+    year: int | None = Field(
+        default=None,
+        description="ISO year for week-based date selection (requires week; explicit dates override)",
+    )
+    week: int | None = Field(
+        default=None,
+        ge=1,
+        le=53,
+        description="ISO week number (1-53) for week-based date selection (requires year)",
+    )
     seed: int = Field(default=911, description="Random seed")
     calltaker_pool_size: int = Field(default=12, gt=0, description="Calltaker pool size")
     dispatcher_pool_size: int = Field(default=10, gt=0, description="Dispatcher pool size")
@@ -359,7 +369,16 @@ class GenerationRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_dates(self) -> GenerationRequest:
-        """Reject an inverted date range (start after end)."""
+        """Reject an inverted date range and invalid year/week combinations."""
+        if self.week is not None:
+            if self.year is None:
+                raise ValueError("year must be set when week is specified.")
+            try:
+                date.fromisocalendar(self.year, self.week, 1)
+            except ValueError as exc:
+                raise ValueError(f"Invalid ISO week {self.week} for year {self.year}: {exc}") from exc
+        if self.year is not None and self.week is None and self.start_date is None and self.end_date is None:
+            raise ValueError("week must be set when year is specified without explicit dates.")
         if self.start_date and self.end_date:
             validation.validate_date_range(self.start_date, self.end_date)
         return self

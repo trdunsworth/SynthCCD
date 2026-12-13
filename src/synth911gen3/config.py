@@ -63,15 +63,22 @@ class GenerationRequest:
     output_stem: str = DEFAULT_OUTPUT_STEM
     start_date: date | None = None
     end_date: date | None = None
+    # ISO week alternative to start_date/end_date. When set, the resolved
+    # range covers Monday through Sunday of that ISO week in the given year.
+    # Explicit start_date/end_date always win over the week spec.
+    year: int | None = None
+    week: int | None = None
     seed: int = 911
     calltaker_pool_size: int = 12
     dispatcher_pool_size: int = 10
     shift_preset: str | None = None
     # Queue modelling (Erlang-C / Erlang-A). When enabled, staffing (calltakers
     # per shift) drives answer-time percentages and abandoned-call counts in the
-    # hourly phone-metrics generator. Defaults to on; the realism config's
-    # phone_metrics.queue_model_enabled is overridden by this value.
-    queue_model_enabled: bool = True
+    # hourly phone-metrics generator. Opt-in by design (see REALISMGUIDE):
+    # ``None`` (the default) leaves the realism config's
+    # ``phone_metrics.queue_model_enabled`` in charge — itself off by default —
+    # while an explicit True/False here overrides it.
+    queue_model_enabled: bool | None = None
     realism_config: RealismConfig | None = None
     realism_config_path: Path | None = None
     max_memory_bytes: int | None = None
@@ -170,22 +177,38 @@ class GenerationRequest:
         return self.output_format
 
     def resolved_start_date(self) -> date:
-        """Effective start date: the request value, or Jan 1 of this year."""
+        """Effective start date.
+
+        Precedence: explicit ``start_date`` > ISO-week Monday > Jan 1 of this year.
+        """
+        if self.start_date is not None:
+            return self.start_date
+        if self.year is not None and self.week is not None:
+            return date.fromisocalendar(self.year, self.week, 1)
         today = date.today()  # noqa: DTZ011
-        return self.start_date or date(today.year, 1, 1)
+        return date(today.year, 1, 1)
 
     def resolved_end_date(self) -> date:
-        """Effective end date: the request value, or Dec 31 of this year."""
+        """Effective end date.
+
+        Precedence: explicit ``end_date`` > ISO-week Sunday > Dec 31 of this year.
+        """
+        if self.end_date is not None:
+            return self.end_date
+        if self.year is not None and self.week is not None:
+            return date.fromisocalendar(self.year, self.week, 7)
         today = date.today()  # noqa: DTZ011
-        return self.end_date or date(today.year, 12, 31)
+        return date(today.year, 12, 31)
 
     def get_realism_config(self) -> RealismConfig:
         """Resolve the realism config: explicit object, YAML path, or defaults.
 
-        The request's ``queue_model_enabled`` is applied over the resolved
-        config's ``phone_metrics`` so the caller-supplied staffing preference
-        always takes effect regardless of which realism config (or none) is in
-        use.
+        When the request sets ``queue_model_enabled`` explicitly, it is applied
+        over the resolved config's ``phone_metrics`` so the caller-supplied
+        staffing preference takes effect regardless of which realism config
+        (or none) is in use. When it is ``None`` (the default), the realism
+        config's own value governs — off by default, so the tuned answer-time
+        and abandonment rates stand unless the caller opts in.
         """
         if self.realism_config is not None:
             config = self.realism_config
@@ -193,7 +216,8 @@ class GenerationRequest:
             config = RealismConfig.from_yaml(self.realism_config_path)
         else:
             config = RealismConfig()
-        config.phone_metrics["queue_model_enabled"] = self.queue_model_enabled
+        if self.queue_model_enabled is not None:
+            config.phone_metrics["queue_model_enabled"] = self.queue_model_enabled
         return config
 
     def resolved_emergency_numbers(self) -> list[EmergencyNumber]:
@@ -218,6 +242,21 @@ class GenerationRequest:
             self.population_source = "explicit"
         if self.rows is not None and self.rows <= 0:
             raise ValidationError("rows must be greater than zero.")
+        if self.week is not None:
+            if self.year is None:
+                raise ValidationError("year must be set when week is specified.")
+            if not (1 <= self.week <= 53):
+                raise ValidationError("week must be between 1 and 53.")
+            try:
+                date.fromisocalendar(self.year, self.week, 1)
+            except ValueError as exc:
+                raise ValidationError(
+                    f"Invalid ISO week {self.week} for year {self.year}: {exc}"
+                ) from exc
+        if self.year is not None and self.week is None and self.start_date is None and self.end_date is None:
+            # year alone with no other date spec is ambiguous — require week.
+            # (If explicit dates are set, year/week are ignored entirely.)
+            raise ValidationError("week must be set when year is specified without explicit dates.")
         if not self.area_query.strip():
             raise ValidationError("area_query must not be empty.")
         if self.calltaker_pool_size <= 0:

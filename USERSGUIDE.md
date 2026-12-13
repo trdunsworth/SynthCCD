@@ -560,6 +560,8 @@ uv run SynthCCD generate [OPTIONS]
 | `--output-stem` | `-s` | `synthetic_911` | Filename prefix for exported files |
 | `--start-date` | | `Jan 1 current year` | Inclusive start date (YYYY-MM-DD) |
 | `--end-date` | | `Dec 31 current year` | Inclusive end date (YYYY-MM-DD) |
+| `--year` | | | ISO year for week-based date selection (requires `--week`; alternative to `--start-date`/`--end-date`) |
+| `--week` | | | ISO week number (1–53) for week-based date selection (requires `--year`). Generates Monday–Sunday of that week. Explicit `--start-date`/`--end-date` override the week range. |
 | `--seed` | | `911` | Random seed for reproducible output |
 | `--calltaker-pool-size` | | `12` | Total calltaker posts across all shifts. Each shift's declared staffing acts as a weight, so the structure is scaled to this total |
 | `--dispatcher-pool-size` | | `10` | Total dispatcher posts across all shifts, scaled the same way |
@@ -573,6 +575,7 @@ uv run SynthCCD generate [OPTIONS]
 | `--emergency-numbers` | | *(registry)* | Comma-separated emergency numbers to model, overriding the country registry (e.g. `"999,112"`) |
 | `--include-10-digit-emergency` | | *(off)* | Include 10-digit direct-dial emergency lines from the registry |
 | `--include-event-counts` | | *(off)* | With `--dataset all`, add an `events_created` column (incidents per hour) to hourly phone metrics |
+| `--queue-model-enabled` / `--no-queue-model-enabled` | | *(realism config; off)* | Enable Erlang-C/Erlang-A queue modelling so staffing (`--calltaker-pool-size`) drives answer-time percentages and abandoned-call counts. Opt-in: when omitted, the realism config's `phone_metrics.queue_model_enabled` governs (off by default; see REALISMGUIDE "Queue modelling") |
 | `--db-dialect` | | *(auto)* | Explicit database dialect: `postgresql`, `sqlserver`, `mariadb`, `duckdb`, `sqlite` (auto-detected from `--format`) |
 | `--db-host` | | *(none)* | Database host (not needed for file-based `duckdb`/`sqlite`) |
 | `--db-port` | | *(dialect default)* | Database port (defaults: postgresql 5432, sqlserver 1433, mariadb 3306) |
@@ -849,7 +852,7 @@ curl -X POST "http://localhost:8000/generate?download=true"   -H "Content-Type: 
 
 Request body fields (all optional, matching CLI options):
 - `rows`, `area_query`, `output_format`, `dataset`, `id_format`
-- `output_dir`, `output_stem`, `start_date`, `end_date`, `seed`
+- `output_dir`, `output_stem`, `start_date`, `end_date`, `year`, `week`, `seed`
 - `calltaker_pool_size`, `dispatcher_pool_size`, `shift_preset`
 - `max_memory_bytes`, `population`, `psap_agency`, `realism_config_path`
 
@@ -924,6 +927,7 @@ docker run --rm   -v SynthCCD-cache:/home/synth911/.cache/synth911gen3   -v Synt
 | `rows` | int | None (= 10000, or derived from `population`) | Number of CAD incidents to generate; omit to derive from `population`. See [Rows / Population Precedence](#rows--population-precedence) |
 | `population` | int | None (auto-resolved from Nominatim) | Service-area population. When omitted, automatically resolved from the Nominatim `extratags.population` field during geocoding. Derives incident rows (when `rows` is omitted) and phone-metrics volume via the tiered `population_rates` realism section |
 | `include_event_counts` | bool | false | With `dataset=all`, add an `events_created` column to hourly phone metrics showing incidents per hour (for correlation analysis and forecasting controls) |
+| `queue_model_enabled` | bool | None | Erlang-C/Erlang-A queue modelling for phone metrics. `None` (default) defers to the realism config's `phone_metrics.queue_model_enabled` (off by default); explicit `True`/`False` overrides it. See REALISMGUIDE "Queue modelling" |
 | `area_query` | str | "Kansas City, MO" | OpenStreetMap Nominatim query for address geocoding |
 | `output_format` | enum | CSV | Export format (see [Output Formats](#output-formats)) |
 | `dataset` | enum | INCIDENTS | Which dataset(s) to generate |
@@ -932,6 +936,8 @@ docker run --rm   -v SynthCCD-cache:/home/synth911/.cache/synth911gen3   -v Synt
 | `output_stem` | str | "synthetic_911" | Base filename for exports |
 | `start_date` | date | Jan 1 (current year) | Start of date range for incident timestamps |
 | `end_date` | date | Dec 31 (current year) | End of date range for incident timestamps |
+| `year` | int | None | ISO year for week-based date selection (requires `week`; explicit `start_date`/`end_date` override) |
+| `week` | int | None | ISO week number (1–53) for week-based date selection (requires `year`). Resolves to Monday–Sunday of that ISO week |
 | `seed` | int | 911 | Random seed for reproducibility |
 | `max_memory_bytes` | int | None (2 GiB) | Per-chunk memory budget in bytes for incident CSV/Parquet streaming; see [Memory Budget & Chunked Export](#memory-budget--chunked-export) |
 
@@ -1062,7 +1068,8 @@ README for the area-to-file map and source citations.
 
 ### Date Range Behavior
 
-- If `start_date` and `end_date` are not specified, the full current calendar year is used
+- If `start_date` and `end_date` are not specified (and no `year`/`week` is given), the full current calendar year is used
+- Alternatively, specify an ISO `year` and `week` (1–53) to generate one week (Monday–Sunday) without naming explicit dates, e.g. `--year 2026 --week 13`. Explicit `start_date`/`end_date` take precedence over the week spec. `--week` requires `--year`, and `--year` alone (with no week and no explicit dates) is rejected
 - Incidents are distributed across the date range using realistic diurnal patterns
 - Hourly phone metrics cover every hour in the date range
 
@@ -1307,6 +1314,8 @@ shift_preset: "4x10h-4shift"
 | `output_stem` | | str | Filename stem |
 | `start_date` | | str (YYYY-MM-DD) | Inclusive start date |
 | `end_date` | | str (YYYY-MM-DD) | Inclusive end date |
+| `year` | | int | ISO year for week-based date selection (requires `week`) |
+| `week` | | int | ISO week number (1–53) for week-based date selection (requires `year`); explicit `start_date`/`end_date` override |
 | `seed` | | int | Random seed |
 | `calltaker_pool_size` | | int | Unique calltaker names |
 | `dispatcher_pool_size` | | int | Unique dispatcher names |
@@ -1315,6 +1324,7 @@ shift_preset: "4x10h-4shift"
 | `population` | | int | Service area population; derives rows (when `rows` omitted) and phone volume (see [Rows / Population Precedence](#rows--population-precedence)) |
 | `auto_parquet_threshold` | | int | Auto-switch to Parquet when rows exceed this threshold (default: 100000). Set to 0 to disable |
 | `include_event_counts` | | bool | With `dataset=all`, add `events_created` per hour to phone metrics |
+| `queue_model_enabled` | | bool | Erlang-C/Erlang-A queue modelling for phone metrics; overrides the realism config when set (omit for config default, off) |
 | `psap_agency` | | str | PSAP agency filter: `all`, `law`, `fire`, `ems`, `fire_ems` |
 | `realism_config_path` | `config` | str | Path to YAML realism config |
 | `country` | | str | ISO 3166-1 alpha-2 code selecting the emergency-number registry (see [Emergency Number Registry](#emergency-number-registry)) |
@@ -1479,6 +1489,7 @@ For every file-based export (CSV, Parquet, JSON, YAML), a **data governance mani
 | `output_format` | Output format used |
 | `area_query` | OpenStreetMap area query |
 | `start_date` / `end_date` | Date range for incident timestamps |
+| `year` / `week` | ISO week spec used instead of explicit dates (null for date-range runs) |
 | `id_format` | ID format (`integer` or `guid`) |
 | `calltaker_pool_size` / `dispatcher_pool_size` | Personnel pool sizes |
 | `shift_preset` | Shift structure preset (if any) |

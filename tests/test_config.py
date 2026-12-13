@@ -28,6 +28,35 @@ def test_generation_request_defaults() -> None:
     assert request.max_memory_bytes is None
 
 
+def test_queue_model_defaults_to_unspecified_opt_in() -> None:
+    """Queue modelling is opt-in: an unspecified request defers to the realism
+    config, whose own default is off (the tuned rates stand by default)."""
+    from synth911gen3.realism_config import RealismConfig
+
+    request = GenerationRequest()
+    assert request.queue_model_enabled is None
+    assert request.get_realism_config().phone_metrics["queue_model_enabled"] is False
+    assert RealismConfig().phone_metrics["queue_model_enabled"] is False
+
+
+def test_queue_model_request_flag_overrides_realism_config() -> None:
+    """An explicit request value wins over the realism config."""
+    on = GenerationRequest(queue_model_enabled=True)
+    assert on.get_realism_config().phone_metrics["queue_model_enabled"] is True
+    off = GenerationRequest(queue_model_enabled=False)
+    assert off.get_realism_config().phone_metrics["queue_model_enabled"] is False
+
+
+def test_queue_model_realism_config_respected_when_request_unset() -> None:
+    """With no request flag, a realism config's queue setting governs."""
+    from synth911gen3.realism_config import RealismConfig
+
+    realism = RealismConfig()
+    realism.phone_metrics["queue_model_enabled"] = True
+    request = GenerationRequest(realism_config=realism)
+    assert request.get_realism_config().phone_metrics["queue_model_enabled"] is True
+
+
 @pytest.mark.parametrize("budget", [0, -5])
 def test_max_memory_bytes_rejects_non_positive_values(budget: int) -> None:
     with pytest.raises(ValidationError):
@@ -158,3 +187,69 @@ def test_psap_agency_normalizes_case_and_whitespace(agency: str) -> None:
 def test_psap_agency_rejects_invalid_values(agency: str) -> None:
     with pytest.raises(ValidationError):
         GenerationRequest(psap_agency=agency).validate()
+
+
+# ---------------------------------------------------------------------------
+# ISO week-based date selection (alternative to start_date/end_date)
+# ---------------------------------------------------------------------------
+
+def test_week_based_range_resolves_to_monday_sunday() -> None:
+    """--year/--week resolves to Monday..Sunday of that ISO week."""
+    from datetime import date
+
+    request = GenerationRequest(year=2026, week=13)
+    request.validate()
+    assert request.resolved_start_date() == date.fromisocalendar(2026, 13, 1)
+    assert request.resolved_end_date() == date.fromisocalendar(2026, 13, 7)
+    # Monday is weekday 0, Sunday is weekday 6.
+    assert request.resolved_start_date().weekday() == 0
+    assert request.resolved_end_date().weekday() == 6
+
+
+def test_explicit_dates_override_week_range() -> None:
+    """Explicit start_date/end_date always win over the week spec."""
+    from datetime import date
+
+    request = GenerationRequest(
+        year=2026,
+        week=13,
+        start_date=date(2026, 3, 1),
+        end_date=date(2026, 3, 31),
+    )
+    request.validate()
+    assert request.resolved_start_date() == date(2026, 3, 1)
+    assert request.resolved_end_date() == date(2026, 3, 31)
+
+
+def test_week_without_year_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="year must be set"):
+        GenerationRequest(week=13).validate()
+
+
+def test_year_without_week_is_rejected() -> None:
+    """Year alone (no week, no explicit dates) is ambiguous and rejected."""
+    with pytest.raises(ValidationError, match="week must be set"):
+        GenerationRequest(year=2026).validate()
+
+
+@pytest.mark.parametrize("week", [0, 54, -1])
+def test_week_out_of_range_is_rejected(week: int) -> None:
+    with pytest.raises(ValidationError, match="week must be between 1 and 53"):
+        GenerationRequest(year=2026, week=week).validate()
+
+
+def test_absent_week_for_year_rejected() -> None:
+    """2021 has 52 ISO weeks; week 53 does not exist and must be rejected."""
+    with pytest.raises(ValidationError, match="Invalid ISO week"):
+        GenerationRequest(year=2021, week=53).validate()
+
+
+def test_week_53_accepted_when_year_has_53_iso_weeks() -> None:
+    """2026 has 53 ISO weeks, so week 53 is valid."""
+    GenerationRequest(year=2026, week=53).validate()
+
+
+def test_week_defaults_to_none() -> None:
+    request = GenerationRequest()
+    assert request.year is None
+    assert request.week is None

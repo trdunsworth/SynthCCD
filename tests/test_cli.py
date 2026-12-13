@@ -194,7 +194,9 @@ def test_cli_params_help_lists_params_option() -> None:
 
 
 def test_cli_params_help_lists_max_memory_bytes_option() -> None:
-    result = runner.invoke(app, ["generate", "--help"])
+    # Rich truncates long option names at the default 80-col width
+    # (--max-memory-byt…); widen the terminal so full flag names render.
+    result = runner.invoke(app, ["generate", "--help"], env={"COLUMNS": "200"})
     assert result.exit_code == 0
     assert "--max-memory-bytes" in _strip_ansi(result.output)
 
@@ -225,7 +227,9 @@ def test_cli_help_lists_schema_and_dry_run_flags() -> None:
 
 
 def test_cli_help_lists_db_flags() -> None:
-    result = runner.invoke(app, ["generate", "--help"])
+    # Rich truncates long option names at the default 80-col width
+    # (--db-table-incid…); widen the terminal so full flag names render.
+    result = runner.invoke(app, ["generate", "--help"], env={"COLUMNS": "200"})
     assert result.exit_code == 0
     output = _strip_ansi(result.output)
     for flag in (
@@ -358,6 +362,72 @@ def test_cli_dry_run_respects_dataset_selection() -> None:
 def test_parse_date_converts_iso_string() -> None:
     assert _parse_date("2024-03-01") == date(2024, 3, 1)
     assert _parse_date(None) is None
+
+
+def test_cli_year_week_generates_within_iso_week(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """--year/--week confines generated call_start_time to that ISO week (Mon-Sun)."""
+    import pandas as pd
+
+    _install_static_provider(monkeypatch)
+    result = runner.invoke(
+        app,
+        [
+            "generate",
+            "--rows",
+            "20",
+            "--dataset",
+            "incidents",
+            "--output-dir",
+            str(tmp_path),
+            "--output-stem",
+            "week_sample",
+            "--year",
+            "2026",
+            "--week",
+            "13",
+        ],
+    )
+    assert result.exit_code == 0
+    frame = pd.read_csv(tmp_path / "week_sample_incidents.csv", parse_dates=["call_start_time"])
+    week_start = pd.Timestamp(date.fromisocalendar(2026, 13, 1))
+    week_end = pd.Timestamp(date.fromisocalendar(2026, 13, 7)) + pd.Timedelta(days=1)
+    assert frame["call_start_time"].min() >= week_start
+    assert frame["call_start_time"].max() < week_end
+
+
+def test_cli_week_without_year_exits_1(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_static_provider(monkeypatch)
+    result = runner.invoke(
+        app,
+        ["generate", "--rows", "5", "--dataset", "incidents", "--week", "13"],
+    )
+    assert result.exit_code == 1
+    assert "year must be set" in _strip_ansi(result.output)
+
+
+def test_cli_year_without_week_exits_1(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_static_provider(monkeypatch)
+    result = runner.invoke(
+        app,
+        ["generate", "--rows", "5", "--dataset", "incidents", "--year", "2026"],
+    )
+    assert result.exit_code == 1
+    assert "week must be set" in _strip_ansi(result.output)
+
+
+def test_coerce_param_year_and_week_ints() -> None:
+    assert _coerce_param("year", "2026") == 2026
+    assert _coerce_param("week", "13") == 13
+
+
+def test_build_request_from_params_year_week() -> None:
+    request = build_request_from_params({"year": "2026", "week": "13"}, {})
+    assert request.year == 2026
+    assert request.week == 13
+    assert request.resolved_start_date() == date.fromisocalendar(2026, 13, 1)
+    assert request.resolved_end_date() == date.fromisocalendar(2026, 13, 7)
 
 
 def test_cli_maps_all_flag_branches_to_params(tmp_path: Path) -> None:

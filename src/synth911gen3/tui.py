@@ -448,6 +448,16 @@ class Synth911Tui(App[None]):
                                     "end_date",
                                     Input("", id="end_date", placeholder="optional"),
                                 )
+                                yield _field(
+                                    "ISO year (for week)",
+                                    "year",
+                                    Input("", id="year", placeholder="optional, e.g. 2026"),
+                                )
+                                yield _field(
+                                    "ISO week (1-53)",
+                                    "week",
+                                    Input("", id="week", placeholder="optional, e.g. 13"),
+                                )
                             yield _section_title("Emergency Numbers")
                             with Grid(classes="fields"):
                                 yield _field(
@@ -533,7 +543,7 @@ class Synth911Tui(App[None]):
                                     Checkbox(
                                         "Enable Erlang-C/Erlang-A queue modelling (staffing affects answer time and abandonment)",
                                         id="queue_model_enabled",
-                                        value=defaults.queue_model_enabled,
+                                        value=bool(defaults.queue_model_enabled),
                                     ),
                                 )
                             yield _section_title("Configuration Files")
@@ -626,6 +636,8 @@ class Synth911Tui(App[None]):
         self.query_one("#end_date", Input).value = (
             request.end_date.isoformat() if request.end_date else ""
         )
+        self.query_one("#year", Input).value = str(request.year) if request.year else ""
+        self.query_one("#week", Input).value = str(request.week) if request.week else ""
         self.query_one("#calltaker_pool_size", Input).value = str(request.calltaker_pool_size)
         self.query_one("#dispatcher_pool_size", Input).value = str(request.dispatcher_pool_size)
         self.query_one("#shift_preset", Select).value = request.shift_preset or DEFAULT_SHIFT_PRESET
@@ -643,7 +655,9 @@ class Synth911Tui(App[None]):
                 DISPATCHER_DISCIPLINES["min_dispatchers_for_split"],
             )
         )
-        self.query_one("#queue_model_enabled", Checkbox).value = request.queue_model_enabled
+        self.query_one("#queue_model_enabled", Checkbox).value = bool(
+            request.queue_model_enabled
+        )
         self.query_one("#max_memory_bytes", Input).value = (
             str(request.max_memory_bytes) if request.max_memory_bytes is not None else ""
         )
@@ -745,6 +759,16 @@ class Synth911Tui(App[None]):
             "end_date",
             lambda: _parse_date_field(self.query_one("#end_date", Input).value, "end_date"),
         )
+        year_raw = self.query_one("#year", Input).value.strip()
+        year: int | None = None
+        if year_raw:
+            year = parse("year", lambda: _parse_int(year_raw, "year"))
+        week_raw = self.query_one("#week", Input).value.strip()
+        week: int | None = None
+        if week_raw:
+            week = parse("week", lambda: _parse_int(week_raw, "week", min_value=1))
+            if week is not None and week > 53:
+                errors["week"] = "week must be between 1 and 53."
         console_threshold = parse(
             "console_split_threshold",
             lambda: _parse_int(
@@ -823,6 +847,8 @@ class Synth911Tui(App[None]):
             output_stem=output_stem,
             start_date=start_date,
             end_date=end_date,
+            year=year,
+            week=week,
             seed=seed,
             calltaker_pool_size=calltaker_pool_size,
             dispatcher_pool_size=dispatcher_pool_size,
