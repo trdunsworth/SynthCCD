@@ -926,6 +926,24 @@ the specific problem, and the fix direction.
 
 ---
 
+## AI Interception of Non-Emergency Calls (Industry Trend)
+
+Industry research (Dec 2026): AI interception of non-emergency / administrative lines is rapidly moving from pilot to production. APCO International & RapidSOS' _State of AI in Public Safety_ survey (740 ECC professionals, fielded Jul–Sep 2026) found 41.5% of centers have AI deployed or piloting, with non-emergency call automation ranked the second-most valuable capability after real-time transcription. Early adopters report material reductions in admin-line calls reaching telecommunicators: Arlington County PSAP offloaded 104,250 workflow interactions (~300 admin calls/day, ~9 hours/day saved); Monterey County ECD reduced non-emergency volume ~36% on average (peak ~39%, late 2024) resolving 100+ calls/day without human intervention; Jeffcom 911 sustained a 33% reduction in administrative calls; Kitsap 911's Ava handled ~18,000 calls in ~6 months with ~20% redirected and ~31% passed to dispatchers for review; Brown County's AVA handles ~60% of non-emergency calls; Norfolk saw ~1/3 fewer non-emergency calls; La Mesa, Boulder (ANET), and Snohomish County (Ava) have live deployments. The Axon Pulse of 911 2026 report found 66% of centers say more than half their volume is non-emergency, and satisfaction is highest (54% top-two-box) when automated tools screen and route these calls.
+
+The consistent pattern: AI answers the 10-digit non-emergency/admin line, resolves routine requests (records, towed vehicles, noise complaints, general information), redirects callers to online resources, and escalates only suspected emergencies or unhandled intents to a human telecommunicator. 9-1-1 calls remain human-answered. This trend directly reduces the number of admin-line calls that get through to telecommunicators — the very volume SynthCCD models in `phone_metrics.py`.
+
+Recommended action items for consideration (all optional, opt-in, behind a realism-config flag so default output is unchanged):
+
+- [ ] **P1 — Research & document interception-rate assumptions.** Compile a citable reference table of published AI-interception outcomes (Arlington, Monterey, Jeffcom, Kitsap, Brown County, Norfolk, La Mesa, Boulder ANET, Snohomish County Ava) with per-center interception/deflection/escalation/redirect rates and operating hours. Store as `config/ai_interception/` calibration index README. Inform the default `ai_interception_rate` realism config value.
+- [ ] **P1 — Add `ai_interception` realism-config section.** New section in `RealismConfig`/YAML: `enabled` (default false), `interception_rate` (fraction of admin/non-emergency calls handled by AI, default ~0.30), `escalation_rate` (fraction AI hands to a human dispatcher, default ~0.30), `redirect_rate` (fraction sent to online/other resources, default ~0.20), `operating_hours` (24/7 vs limited windows), `language_support` flag. Backward compatible — when disabled, output is byte-identical to today.
+- [ ] **P2 — Add intercepted-call columns to phone metrics.** New columns on the hourly phone-metrics frame: `*_calls_intercepted` (admin/non-emergency calls handled by AI), `*_calls_escalated` (intercepted calls handed to a human), `*_calls_redirected` (intercepted calls sent to other resources), `*_ai_interception_rate` (intercepted / received). Schema version bump.
+- [ ] **P1 — Model interception reducing admin-line calls reaching telecommunicators.** When enabled, the non-emergency/admin line's *received* count is split into intercepted vs. reaching-telecommunicator; only the latter competes with 9-1-1 for calltaker capacity and appears in answer-time/abandonment calculations. Keeps the non-emergency floor constraint meaningful (floor applies to calls that reach a human).
+- [ ] **P2 — CLI/TUI exposure.** `--ai-interception` / `--ai-interception-rate` flags on `generate`, TUI "AI interception" toggle in the phone-metrics section, params-file key `ai_interception`. `--save-params` round-trip.
+- [ ] **P2 — Tests.** `tests/test_ai_interception.py`: config round-trip, weight validation (interception+escalation+redirect ≤ 1.0), intercepted + reached = received, byte-identical output when disabled, and a calibration snapshot test comparing generated interception mix against the published reference table.
+- [ ] **P2 — Documentation.** `REALISMGUIDE.md` "AI interception" subsection (config keys, defaults, industry calibration sources); `USERSGUIDE.md` CLI/TUI reference; `CHANGELOG.md` entry when shipped.
+
+---
+
 ## Licensing System
 
 Offline-first license key system using Ed25519 digital signatures. The package
